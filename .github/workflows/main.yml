@@ -1,0 +1,153 @@
+name: Build SYAJAMUR APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:  # Bisa dijalankan manual dari GitHub
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+
+    steps:
+
+    # ── 1. Ambil kode dari repo ───────────────────────────────────────────────
+    - name: Checkout repository
+      uses: actions/checkout@v4
+
+    # ── 2. Setup Python ───────────────────────────────────────────────────────
+    - name: Setup Python 3.10
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.10'
+
+    # ── 3. Install sistem dependencies ───────────────────────────────────────
+    - name: Install system dependencies
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y \
+          git zip unzip \
+          openjdk-17-jdk \
+          python3-pip \
+          autoconf \
+          libtool \
+          libtool-bin \
+          automake \
+          m4 \
+          gettext \
+          pkg-config \
+          zlib1g-dev \
+          libncurses5-dev \
+          libncursesw5-dev \
+          cmake \
+          libffi-dev \
+          libssl-dev \
+          ccache \
+          lld
+
+    # ── 4. Install buildozer & cython ─────────────────────────────────────────
+    - name: Install buildozer
+      run: |
+        pip install --upgrade pip
+        pip install buildozer==1.5.0
+        pip install cython==0.29.33
+
+    # ── 5. Setup Android SDK (cmdline-tools) ──────────────────────────────────
+    - name: Setup Android SDK
+      run: |
+        mkdir -p $HOME/.buildozer/android/platform/android-sdk/cmdline-tools
+
+        wget -q \
+          https://dl.google.com/android/repository/commandlinetools-linux-9477386_latest.zip \
+          -O /tmp/cmdtools.zip
+
+        unzip -q /tmp/cmdtools.zip -d /tmp/cmdtools_extracted
+
+        mv /tmp/cmdtools_extracted/cmdline-tools \
+           $HOME/.buildozer/android/platform/android-sdk/cmdline-tools/latest
+
+        echo "✅ cmdline-tools installed"
+
+    # ── 6. Accept license & install SDK packages ──────────────────────────────
+    - name: Accept SDK licenses & install packages
+      run: |
+        export ANDROID_SDK_ROOT=$HOME/.buildozer/android/platform/android-sdk
+        export PATH=$PATH:$ANDROID_SDK_ROOT/cmdline-tools/latest/bin
+
+        # Accept semua lisensi
+        yes | sdkmanager --licenses
+
+        # Install packages yang dibutuhkan
+        sdkmanager "platform-tools"
+        sdkmanager "platforms;android-33"
+        sdkmanager "build-tools;33.0.2"
+
+        # Buat symlink sdkmanager ke path lama yang dicari buildozer
+        mkdir -p $ANDROID_SDK_ROOT/tools/bin
+        ln -sf $ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager \
+               $ANDROID_SDK_ROOT/tools/bin/sdkmanager
+        ln -sf $ANDROID_SDK_ROOT/cmdline-tools/latest/bin/avdmanager \
+               $ANDROID_SDK_ROOT/tools/bin/avdmanager
+
+        echo "✅ SDK packages installed"
+        echo "Build tools:"
+        ls $ANDROID_SDK_ROOT/build-tools/
+
+    # ── 7. Siapkan struktur folder project ────────────────────────────────────
+    - name: Prepare project structure
+      run: |
+        # Buat folder res/xml untuk provider_paths
+        mkdir -p res/xml
+
+        # Copy provider_paths.xml ke lokasi yang benar
+        if [ -f provider_paths.xml ]; then
+          cp provider_paths.xml res/xml/provider_paths.xml
+          echo "✅ provider_paths.xml disalin ke res/xml/"
+        fi
+
+        # Copy AndroidManifest.xml ke res/
+        if [ -f AndroidManifest.xml ]; then
+          cp AndroidManifest.xml res/AndroidManifest.xml
+          echo "✅ AndroidManifest.xml disalin ke res/"
+        fi
+
+        echo "Struktur folder:"
+        find . -not -path './.git/*' -not -path './.buildozer/*' | head -30
+
+    # ── 8. Verifikasi buildozer.spec ──────────────────────────────────────────
+    - name: Verify buildozer.spec
+      run: |
+        # Pastikan warn_on_root = 0 (GitHub Actions jalan sebagai non-root, tapi untuk jaga-jaga)
+        sed -i 's/^warn_on_root.*/warn_on_root = 0/' buildozer.spec
+
+        echo "=== buildozer.spec ==="
+        cat buildozer.spec
+
+    # ── 9. Build APK ──────────────────────────────────────────────────────────
+    - name: Build APK
+      env:
+        ANDROID_SDK_ROOT: /home/runner/.buildozer/android/platform/android-sdk
+        ANDROID_HOME: /home/runner/.buildozer/android/platform/android-sdk
+        PATH: /home/runner/.buildozer/android/platform/android-sdk/cmdline-tools/latest/bin:/home/runner/.buildozer/android/platform/android-sdk/platform-tools:/home/runner/.buildozer/android/platform/android-sdk/tools/bin:/home/runner/.buildozer/android/platform/android-sdk/build-tools/33.0.2:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+      run: |
+        # Accept license sekali lagi sebelum build
+        yes | sdkmanager --licenses 2>/dev/null || true
+
+        # Build!
+        buildozer android debug
+
+    # ── 10. Upload APK sebagai artifact ──────────────────────────────────────
+    - name: Upload APK
+      uses: actions/upload-artifact@v4
+      with:
+        name: syajamur-debug-apk
+        path: bin/*.apk
+        retention-days: 30
+
+    # ── 11. Tampilkan info APK ────────────────────────────────────────────────
+    - name: Show APK info
+      run: |
+        echo "=== APK yang dihasilkan ==="
+        ls -lh bin/*.apk
+        echo "✅ Build SYAJAMUR berhasil!"
