@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- res/xml/provider_paths.xml -->
+<!-- Mendefinisikan direktori yang boleh dishare via FileProvider -->
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Internal app storage: getFilesDir() -->
+    <files-path name="internal_files" path="." />
+    <!-- Sub-folder foto_bukti di internal storage -->
+    <files-path name="foto_bukti" path="foto_bukti/" />
+    <!-- Cache direktori -->
+    <cache-path name="cache" path="." />
+    <!-- External storage (legacy, untuk Android < 10) -->
+    <external-path name="external_files" path="." />
+</paths>
